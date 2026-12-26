@@ -62,16 +62,30 @@ export function formatChanged({
         return 0;
     }
 
-    const binary = resolve(
-        cwd,
-        "node_modules",
-        ".bin",
-        platform === "win32" ? "biome.cmd" : "biome",
-    );
-    const result = spawn(binary, biomeArgs(files), {
+    const args = biomeArgs(files);
+    // Windows .cmd wrappers need a shell. Run Biome's Node entry instead so
+    // paths with spaces stay safe and Node does not warn about shell arguments.
+    const [command, commandArgs] =
+        platform === "win32"
+            ? [
+                  process.execPath,
+                  [
+                      resolve(
+                          cwd,
+                          "node_modules",
+                          "@biomejs",
+                          "biome",
+                          "bin",
+                          "biome",
+                      ),
+                      ...args,
+                  ],
+              ]
+            : [resolve(cwd, "node_modules", ".bin", "biome"), args];
+    const result = spawn(command, commandArgs, {
         cwd,
         stdio: "inherit",
-        shell: platform === "win32",
+        shell: false,
     });
     if (result.error) throw result.error;
     return result.status ?? 1;

@@ -21,8 +21,8 @@ function git(cwd, ...args) {
     return execFileSync("git", args, { cwd, encoding: "utf8" });
 }
 
-function repoWithChanges() {
-    const cwd = mkdtempSync(join(tmpdir(), "format-changed-"));
+function repoWithChanges(parent = tmpdir()) {
+    const cwd = mkdtempSync(join(parent, "format-changed-"));
     roots.push(cwd);
     git(cwd, "init", "-q");
     git(cwd, "config", "user.email", "test@example.com");
@@ -89,10 +89,33 @@ test("passes changed files to Biome as separate arguments", () => {
     );
 });
 
-test("uses the cmd wrapper on Windows", () => {
+test("passes a repo path with a space to Biome unchanged", () => {
+    const parent = mkdtempSync(join(tmpdir(), "format changed-"));
+    roots.push(parent);
+    const cwd = repoWithChanges(parent);
     const calls = [];
     const status = formatChanged({
-        cwd: repoWithChanges(),
+        cwd,
+        baseRef: "HEAD",
+        platform: "linux",
+        spawn: (binary, args, options) => {
+            calls.push({ binary, args, options });
+            return { status: 0 };
+        },
+    });
+
+    assert.equal(status, 0);
+    assert.equal(calls[0].binary, join(cwd, "node_modules", ".bin", "biome"));
+    assert.equal(calls[0].options.shell, false);
+});
+
+test("runs Biome with Node on Windows without a shell", () => {
+    const parent = mkdtempSync(join(tmpdir(), "format changed-"));
+    roots.push(parent);
+    const cwd = repoWithChanges(parent);
+    const calls = [];
+    const status = formatChanged({
+        cwd,
         baseRef: "HEAD",
         platform: "win32",
         spawn: (binary, args, options) => {
@@ -102,6 +125,15 @@ test("uses the cmd wrapper on Windows", () => {
     });
 
     assert.equal(status, 1);
-    assert.match(calls[0].binary, /node_modules[/\\]\.bin[/\\]biome\.cmd$/);
-    assert.equal(calls[0].options.shell, true);
+    assert.equal(calls[0].binary, process.execPath);
+    assert.equal(
+        calls[0].args[0],
+        join(cwd, "node_modules", "@biomejs", "biome", "bin", "biome"),
+    );
+    assert.deepEqual(
+        calls[0].args.slice(1),
+        biomeArgs(["./src/bad name.js", "./src/keep.ts", "./src/new.json"]),
+    );
+    assert.equal(calls[0].options.shell, false);
+    assert.ok(!calls[0].binary.toLowerCase().endsWith(".cmd"));
 });
