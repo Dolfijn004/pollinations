@@ -46,15 +46,21 @@ export function changedFiles(cwd = process.cwd(), baseRef = "origin/main") {
         .map((path) => `./${path}`);
 }
 
-export function biomeArgs(files) {
-    return ["check", "--write", "--no-errors-on-unmatched", ...files];
+export function biomeArgs(files, extraArgs = []) {
+    return [
+        "check",
+        "--write",
+        "--no-errors-on-unmatched",
+        ...files,
+        ...extraArgs,
+    ];
 }
 
 export function formatChanged({
     cwd = process.cwd(),
     baseRef = "origin/main",
     spawn = spawnSync,
-    platform = process.platform,
+    argv = process.argv.slice(2),
 } = {}) {
     const files = changedFiles(cwd, baseRef);
     if (files.length === 0) {
@@ -62,31 +68,17 @@ export function formatChanged({
         return 0;
     }
 
-    const args = biomeArgs(files);
-    // Windows .cmd wrappers need a shell. Run Biome's Node entry instead so
-    // paths with spaces stay safe and Node does not warn about shell arguments.
-    const [command, commandArgs] =
-        platform === "win32"
-            ? [
-                  process.execPath,
-                  [
-                      resolve(
-                          cwd,
-                          "node_modules",
-                          "@biomejs",
-                          "biome",
-                          "bin",
-                          "biome",
-                      ),
-                      ...args,
-                  ],
-              ]
-            : [resolve(cwd, "node_modules", ".bin", "biome"), args];
-    const result = spawn(command, commandArgs, {
-        cwd,
-        stdio: "inherit",
-        shell: false,
-    });
+    const args = biomeArgs(files, argv);
+    // Biome's Node entry works on every platform and avoids the .cmd wrappers
+    // on Windows, which need a shell.
+    const result = spawn(
+        process.execPath,
+        [
+            resolve(cwd, "node_modules", "@biomejs", "biome", "bin", "biome"),
+            ...args,
+        ],
+        { cwd, stdio: "inherit", shell: false },
+    );
     if (result.error) throw result.error;
     return result.status ?? 1;
 }

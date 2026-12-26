@@ -72,7 +72,7 @@ test("passes changed files to Biome as separate arguments", () => {
     const status = formatChanged({
         cwd,
         baseRef: "HEAD",
-        platform: "linux",
+        argv: [],
         spawn: (binary, args, options) => {
             calls.push({ binary, args, options });
             return { status: 0 };
@@ -81,12 +81,41 @@ test("passes changed files to Biome as separate arguments", () => {
 
     assert.equal(status, 0);
     assert.equal(calls.length, 1);
-    assert.match(calls[0].binary, /node_modules[/\\]\.bin[/\\]biome$/);
+    assert.equal(calls[0].binary, process.execPath);
+    assert.equal(
+        calls[0].args[0],
+        join(cwd, "node_modules", "@biomejs", "biome", "bin", "biome"),
+    );
     assert.equal(calls[0].options.shell, false);
     assert.deepEqual(
-        calls[0].args,
+        calls[0].args.slice(1),
         biomeArgs(["./src/bad name.js", "./src/keep.ts", "./src/new.json"]),
     );
+});
+
+test("passes extra CLI arguments through to Biome", () => {
+    const cwd = repoWithChanges();
+    const calls = [];
+    const status = formatChanged({
+        cwd,
+        baseRef: "HEAD",
+        argv: ["--unsafe"],
+        spawn: (binary, args, options) => {
+            calls.push({ binary, args, options });
+            return { status: 0 };
+        },
+    });
+
+    assert.equal(status, 0);
+    assert.deepEqual(calls[0].args.slice(1), [
+        "check",
+        "--write",
+        "--no-errors-on-unmatched",
+        "./src/bad name.js",
+        "./src/keep.ts",
+        "./src/new.json",
+        "--unsafe",
+    ]);
 });
 
 test("passes a repo path with a space to Biome unchanged", () => {
@@ -97,7 +126,7 @@ test("passes a repo path with a space to Biome unchanged", () => {
     const status = formatChanged({
         cwd,
         baseRef: "HEAD",
-        platform: "linux",
+        argv: [],
         spawn: (binary, args, options) => {
             calls.push({ binary, args, options });
             return { status: 0 };
@@ -105,26 +134,6 @@ test("passes a repo path with a space to Biome unchanged", () => {
     });
 
     assert.equal(status, 0);
-    assert.equal(calls[0].binary, join(cwd, "node_modules", ".bin", "biome"));
-    assert.equal(calls[0].options.shell, false);
-});
-
-test("runs Biome with Node on Windows without a shell", () => {
-    const parent = mkdtempSync(join(tmpdir(), "format changed-"));
-    roots.push(parent);
-    const cwd = repoWithChanges(parent);
-    const calls = [];
-    const status = formatChanged({
-        cwd,
-        baseRef: "HEAD",
-        platform: "win32",
-        spawn: (binary, args, options) => {
-            calls.push({ binary, args, options });
-            return { status: 1 };
-        },
-    });
-
-    assert.equal(status, 1);
     assert.equal(calls[0].binary, process.execPath);
     assert.equal(
         calls[0].args[0],
@@ -135,5 +144,4 @@ test("runs Biome with Node on Windows without a shell", () => {
         biomeArgs(["./src/bad name.js", "./src/keep.ts", "./src/new.json"]),
     );
     assert.equal(calls[0].options.shell, false);
-    assert.ok(!calls[0].binary.toLowerCase().endsWith(".cmd"));
 });
